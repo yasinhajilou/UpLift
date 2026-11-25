@@ -75,6 +75,7 @@ Authenticated routes expect `Authorization: Bearer <token>`.
 | `GET` | `/api/searches/latest` | yes | `{ search, count, flights, returnFlights }` for the user's last search |
 | `GET` | `/api/profile` | yes | `{ fullName, email, userType, country, phone }` |
 | `PUT` | `/api/profile` | yes | Updates `fullName`, `country`, `phone`; returns the profile |
+| `DELETE` | `/api/profile` | yes | Permanently deletes the account identified by the bearer token |
 | `POST` | `/api/bookings` | yes | Books a flight and records its payment, returns `{ booking }` |
 | `GET` | `/api/bookings` | yes | `{ count, bookings: [...] }`, each with its `flight` |
 | `GET` | `/api/loyalty` | yes | `{ balance, history: [{ bookingId, date, points, status }] }`; balance counts Active bookings only, cancelled ones show as `Removed` |
@@ -87,7 +88,15 @@ read-only and anything else in the body is ignored. Values are trimmed, and the
 route answers `400` for an empty `fullName` or a phone that is not 7-20
 characters of digits and `+ - ( )`. Sending `"phone": ""` clears the field.
 
-A flight looks like this (unchanged from before the migration):
+Account deletion removes the user's payments, bookings, favourites and saved searches before removing the Users row. The backend verifies the Users record ID on authenticated requests, so tokens issued to a deleted account stop working. Set a consistent, high-entropy `JWT_SECRET` across backend instances. Related records are removed in separate NocoDB calls. If a call fails, the user can retry to finish removing the remaining records.
+
+Flight search accepts repeated `airline` parameters plus one `seat` and one `cabinClass`. Any selected airline can match, and each selected preference must match. The same criteria apply to both legs. Use `recordSearch=false` when refining an existing search.
+
+Configure `seat preferences` and `cabin classes` as Multi Select fields on the Flights table. Their choices are Window, Aisle and Middle, and Economy, Premium Economy, Business and First Class, respectively. Populate them with the availability for each flight. Flights with an empty preference field can still appear in searches without that preference filter.
+
+Run `node --env-file=backend/.env --test backend/test/nocodb.integration.js` from the repository root to verify both features against NocoDB. The test creates and cleans up disposable accounts, flights, and related records.
+
+A flight looks like this:
 
 ```json
 {

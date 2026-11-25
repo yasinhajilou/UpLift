@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import "../App.css"
 import axios from "axios"
 
@@ -11,6 +11,7 @@ function Login() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const navigate = useNavigate()
+  const { state } = useLocation()
 
   const handleSubmit = async (e) => {
 
@@ -25,8 +26,6 @@ function Login() {
       { withCredentials: true }
     )
 
-    console.log("Login success:", response.data)
-    
     // Store JWT token and user email
     if (response.data.token) {
       localStorage.setItem("token", response.data.token)
@@ -56,6 +55,7 @@ function Login() {
 
           <h1>Welcome Back</h1>
           <p>Sign in to your account</p>
+          {state?.accountDeleted && <p role="status">Your UpLift account was deleted successfully.</p>}
 
           {error && <p className="error-text">{error}</p>}
 

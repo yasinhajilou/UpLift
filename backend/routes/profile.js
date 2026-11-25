@@ -1,6 +1,7 @@
 const express = require("express");
 const User = require("../models/User");
-const { verifyToken } = require("../middleware/auth");
+const { verifyToken, deletingAccounts } = require("../middleware/auth");
+const { deleteAccount } = require("../models/accountDeletion");
 const router = express.Router();
 
 /**
@@ -59,6 +60,25 @@ router.put("/", verifyToken, async (req, res) => {
   } catch (err) {
     console.error("Error in PUT /api/profile:", err);
     res.status(500).json({ message: "Server error", error: err.message });
+  }
+});
+
+router.delete("/", verifyToken, async (req, res) => {
+  const { userId } = req.user;
+  const id = String(userId);
+  if (deletingAccounts.has(id)) {
+    return res.status(409).json({ message: "Your account deletion is already in progress." });
+  }
+
+  deletingAccounts.add(id);
+  try {
+    await deleteAccount(userId);
+    res.json({ message: "Your UpLift account was deleted successfully." });
+  } catch (err) {
+    console.error("Account deletion failed:", err.message);
+    res.status(503).json({ message: "Could not finish deleting your account. Please try again." });
+  } finally {
+    deletingAccounts.delete(id);
   }
 });
 

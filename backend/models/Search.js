@@ -1,4 +1,4 @@
-const { listRecords, createRecord, linkRecord, whereEquals } = require("../db/nocodb");
+const { listRecords, createRecord, deleteRecord, linkRecord, whereEquals } = require("../db/nocodb");
 
 /**
  * Search Details table (NocoDB).
@@ -69,7 +69,12 @@ async function log({ from, to, date, roundTrip, returnDate, userId }) {
 
   const linkFieldId = process.env.NOCODB_SEARCHES_USER_LINK_ID;
   if (created?.Id && userId && linkFieldId) {
-    await linkRecord("searches", linkFieldId, created.Id, userId);
+    try {
+      await linkRecord("searches", linkFieldId, created.Id, userId);
+    } catch (err) {
+      await deleteRecord("searches", created.Id);
+      throw err;
+    }
   }
 
   return created?.Id || null;

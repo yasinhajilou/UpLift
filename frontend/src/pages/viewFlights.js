@@ -25,6 +25,8 @@ function ViewFlights() {
   const [selectedAirlines, setSelectedAirlines] = useState([])
   const [selectedSeat, setSelectedSeat] = useState("")
   const [selectedCabinClass, setSelectedCabinClass] = useState("")
+  const [appliedSearch, setAppliedSearch] = useState(null)
+  const [preferenceResult, setPreferenceResult] = useState(null)
 
   const [lastSearch, setLastSearch] = useState(null)
   const [favouriteIds, setFavouriteIds] = useState([])
@@ -32,28 +34,42 @@ function ViewFlights() {
 
   const navigate = useNavigate()
 
-  // Apply all selected filters to a flight list
-  const applyFlightFilters = (flightList) => {
-    return flightList.filter(flight => {
-      const matchesAirline =
-        selectedAirlines.length === 0 ||
-        selectedAirlines.includes(flight.airline)
-
-      const matchesSeat =
-        !selectedSeat ||
-        (flight.availableSeatPreferences || []).includes(selectedSeat)
-
-      const matchesCabin =
-        !selectedCabinClass ||
-        (flight.availableCabinClasses || []).includes(selectedCabinClass)
-
-      return matchesAirline && matchesSeat && matchesCabin
-    })
+  let preferenceQuery = null
+  if (appliedSearch !== null && (selectedAirlines.length || selectedSeat || selectedCabinClass)) {
+    const params = new URLSearchParams(appliedSearch)
+    params.set("recordSearch", "false")
+    selectedAirlines.forEach(airline => params.append("airline", airline))
+    if (selectedSeat) params.set("seat", selectedSeat)
+    if (selectedCabinClass) params.set("cabinClass", selectedCabinClass)
+    preferenceQuery = params.toString()
   }
 
-  // Filter outbound and return flights
-  const filteredFlights = applyFlightFilters(flights)
-  const filteredReturnFlights = applyFlightFilters(returnFlights)
+  useEffect(() => {
+    if (!preferenceQuery) {
+      setPreferenceResult(null)
+      return
+    }
+
+    const controller = new AbortController()
+    axios.get(`${API_URL}/api/flights?${preferenceQuery}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setPreferenceResult({ query: preferenceQuery, data })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPreferenceResult({ query: preferenceQuery, error: "Could not apply flight filters. Change or clear the filters to try again." })
+        }
+      })
+
+    return () => controller.abort()
+  }, [preferenceQuery])
+
+  const matchingResult = preferenceResult?.query === preferenceQuery ? preferenceResult : null
+  const filteredFlights = preferenceQuery ? matchingResult?.data?.flights || [] : flights
+  const filteredReturnFlights = preferenceQuery ? matchingResult?.data?.returnFlights || [] : returnFlights
+  const filtering = Boolean(preferenceQuery && !matchingResult)
+  const airlineOptions = [...new Set([...flights, ...returnFlights].map(flight => flight.airline))]
+    .filter(Boolean)
 
   // Add or remove an airline from the selected filters
   const handleAirlineChange = (airline) => {
@@ -145,6 +161,11 @@ function ViewFlights() {
 
       setFlights(response.data.flights || [])
       setReturnFlights(response.data.returnFlights || [])
+      const params = new URLSearchParams()
+      for (const key of ["from", "to", "date", "roundTrip", "returnDate"]) {
+        if (search[key]) params.set(key, search[key])
+      }
+      setAppliedSearch(params.toString())
 
       setRoundTripRoute(
         search.roundTrip && search.from && search.to
@@ -230,6 +251,7 @@ function ViewFlights() {
 
       setFlights(response.data.flights || [])
       setReturnFlights(response.data.returnFlights || [])
+      setAppliedSearch(params.toString())
 
       setRoundTripRoute(
         roundTrip && from && to
@@ -250,6 +272,7 @@ function ViewFlights() {
 
       setFlights([])
       setReturnFlights([])
+      setAppliedSearch(null)
       setRoundTripRoute(null)
 
     } finally {
@@ -556,9 +579,7 @@ function ViewFlights() {
             </div>
 
             <div className="filter-options">
-              {[...new Set(flights.map(flight => flight.airline))]
-                .filter(Boolean)
-                .map(airline => (
+              {airlineOptions.map(airline => (
                   <label key={airline}>
                     <input
                       type="checkbox"
@@ -590,6 +611,7 @@ function ViewFlights() {
             </div>
 
             <select
+              aria-label="Seat Preference"
               value={selectedSeat}
               onChange={(e) => setSelectedSeat(e.target.value)}
             >
@@ -615,6 +637,7 @@ function ViewFlights() {
             </div>
 
             <select
+              aria-label="Cabin Class"
               value={selectedCabinClass}
               onChange={(e) => setSelectedCabinClass(e.target.value)}
             >
@@ -658,7 +681,11 @@ function ViewFlights() {
           Flight Results ({filteredFlights.length})
         </h2>
 
-        {filteredFlights.length === 0 ? (
+        {filtering ? (
+          <p role="status">Applying flight filters…</p>
+        ) : matchingResult?.error ? (
+          <p role="alert" className="error-text">{matchingResult.error}</p>
+        ) : filteredFlights.length === 0 ? (
           <p className="no-flights-message">
             No flights match your selected filters. Try changing or clearing your filters.
           </p>
@@ -669,7 +696,7 @@ function ViewFlights() {
         )}
 
         {/* Return flight results */}
-        {roundTripRoute && (
+        {roundTripRoute && !filtering && !matchingResult?.error && (
           <>
             <h2 className="flights-title">
               Return: {roundTripRoute.to} → {roundTripRoute.from}

@@ -3,6 +3,7 @@ const {
   getRecord,
   createRecord,
   updateRecord,
+  deleteRecord,
   whereEquals,
 } = require("../db/nocodb");
 
@@ -60,7 +61,10 @@ async function findByEmail(email) {
 async function findById(id) {
   if (!id) return null;
 
-  const record = await getRecord("users", id);
+  const record = await getRecord("users", id).catch((err) => {
+    if (err.status === 404) return null;
+    throw err;
+  });
   return record && record[FIELDS.email] ? toUser(record) : null;
 }
 
@@ -103,5 +107,6 @@ module.exports = {
   findById,
   create,
   updateById,
+  remove: (id) => deleteRecord("users", id),
   toPublicUser,
 };

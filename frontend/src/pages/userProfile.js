@@ -1,11 +1,12 @@
 
 import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import "../userProfile.css";
 
 const API_URL = process.env.REACT_APP_API_URL;
 
 function UserProfile() {
+  const navigate = useNavigate();
   // User profile information
   const [profile, setProfile] = useState({
     fullName: "",
@@ -333,7 +334,7 @@ function UserProfile() {
       localStorage.removeItem("userEmail");
 
       // Redirect to the login page after successful deletion
-      window.location.href = "/";
+      navigate("/", { replace: true, state: { accountDeleted: true } });
     } catch (error) {
       setDeleteError(
         error instanceof TypeError
@@ -774,7 +775,7 @@ function UserProfile() {
       </section>
 
       {/* Delete Account */}
-      <section className="profile-card delete-account-section">
+      {localStorage.getItem("token") && <section className="profile-card delete-account-section">
         <h2>Delete Account</h2>
 
         <p>
@@ -803,7 +804,7 @@ function UserProfile() {
               be able to log in using these credentials.
             </p>
 
-            <p>This action cannot be undone.</p>
+            <p>Your bookings, payment records, favourites, and saved searches will also be deleted.</p>
 
             {deleteError && (
               <p role="alert" className="error-message">
@@ -835,7 +836,7 @@ function UserProfile() {
             </button>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -3,11 +3,19 @@ const Flight = require("../models/Flight");
 const Search = require("../models/Search");
 const { optionalAuth } = require("../middleware/auth");
 const router = express.Router();
+const seats = ["Window", "Aisle", "Middle"];
+const cabinClasses = ["Economy", "Premium Economy", "Business", "First Class"];
 
 // GET all flights with optional filters
 router.get("/", optionalAuth, async (req, res) => {
   try {
-    const { from, to, date } = req.query;
+    const { from, to, date, airline, seat, cabinClass } = req.query;
+    const airlines = [airline ?? []].flat();
+    if (airlines.some((value) => typeof value !== "string" || !value.trim()) ||
+        (seat && !seats.includes(seat)) || (cabinClass && !cabinClasses.includes(cabinClass))) {
+      return res.status(400).json({ message: "Invalid flight preference filter." });
+    }
+    const preferences = { airlines, seat, cabinClass };
     // Sent as a query string, so it arrives as "true"/"false"
     const roundTrip = req.query.roundTrip === "true";
     const returnDate = roundTrip ? req.query.returnDate : undefined;
@@ -17,12 +25,14 @@ router.get("/", optionalAuth, async (req, res) => {
       return res.status(400).json({ message: "Return date must be on or after the departure date" });
     }
 
-    const flights = await Flight.find({ from, to, date });
-    const returnFlights = roundTrip ? await Flight.findReturn({ from, to, returnDate }) : [];
+    const flights = await Flight.find({ from, to, date, ...preferences });
+    const returnFlights = roundTrip
+      ? await Flight.findReturn({ from, to, returnDate, ...preferences })
+      : [];
 
     // Record the search in the Search Details table. Best effort: a logging
     // problem must never break the flight list.
-    if (from || to || date) {
+    if (req.query.recordSearch !== "false" && (from || to || date)) {
       try {
         await Search.log({ from, to, date, roundTrip, returnDate, userId: req.user?.userId });
       } catch (err) {

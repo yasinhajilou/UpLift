@@ -141,9 +141,28 @@ function whereEquals(conditions) {
     .join("~and");
 }
 
-async function listRecords(table, { where, sort, limit = DEFAULT_LIMIT } = {}) {
-  const data = await request("GET", recordsPath(table), { query: { where, sort, limit } });
+function listPage(table, { where, sort, limit = DEFAULT_LIMIT, offset, fields } = {}) {
+  return request("GET", recordsPath(table), { query: { where, sort, limit, offset, fields } });
+}
+
+async function listRecords(table, options) {
+  const data = await listPage(table, options);
   return data?.list || [];
+}
+
+async function listAllRecords(table, options = {}) {
+  const records = [];
+  for (;;) {
+    const data = await listPage(table, { ...options, offset: records.length });
+    if (!Array.isArray(data?.list)) throw new Error(`Unexpected NocoDB list response for ${table}`);
+    const page = data.list;
+    if (page.length === 0) return records;
+    records.push(...page);
+    if (data.pageInfo?.isLastPage ||
+        (Number.isFinite(data.pageInfo?.totalRows) && records.length >= data.pageInfo.totalRows)) {
+      return records;
+    }
+  }
 }
 
 async function findRecord(table, { where, sort } = {}) {
@@ -191,6 +210,7 @@ async function ping() {
 module.exports = {
   whereEquals,
   listRecords,
+  listAllRecords,
   findRecord,
   getRecord,
   createRecord,

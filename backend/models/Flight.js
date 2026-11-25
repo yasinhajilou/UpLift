@@ -1,4 +1,4 @@
-const { listRecords, findRecord, getRecord, whereEquals } = require("../db/nocodb");
+const { listAllRecords, findRecord, getRecord, whereEquals } = require("../db/nocodb");
 
 /**
  * Flights table (NocoDB).
@@ -19,7 +19,14 @@ const FIELDS = {
   duration: "duration",
   price: "price",
   isActive: "is active",
+  seatPreferences: "seat preferences",
+  cabinClasses: "cabin classes",
 };
+
+function selectValues(value) {
+  const options = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+  return options.map((option) => option.trim()).filter(Boolean);
+}
 
 /** "2026-04-15T00:00:00Z" or "2026-04-15" -> "2026-04-15" */
 function toDate(value) {
@@ -45,28 +52,35 @@ function toFlight(record) {
     duration: record[FIELDS.duration],
     price: Number(record[FIELDS.price]) || 0,
     isActive: Boolean(record[FIELDS.isActive]),
+    availableSeatPreferences: selectValues(record[FIELDS.seatPreferences]),
+    availableCabinClasses: selectValues(record[FIELDS.cabinClasses]),
     createdAt: record.CreatedAt,
     updatedAt: record.UpdatedAt,
   };
 }
 
 /** Active flights, optionally filtered by route and departure date. */
-async function find({ from, to, date } = {}) {
+async function find({ from, to, date, airlines = [], seat, cabinClass } = {}) {
   const conditions = [];
   if (from) conditions.push([FIELDS.from, String(from).toUpperCase()]);
   if (to) conditions.push([FIELDS.to, String(to).toUpperCase()]);
   // "departure date" is a Date column, which NocoDB filters with exactDate
   if (date) conditions.push([FIELDS.departureDate, date, "exactDate"]);
 
-  const records = await listRecords("flights", {
+  const records = await listAllRecords("flights", {
     where: conditions.length ? whereEquals(conditions) : undefined,
-    sort: FIELDS.departureTime,
+    sort: `${FIELDS.departureTime},Id`,
   });
 
   // "is active" is a checkbox, which NocoDB stores as true/false or 1/0
   // depending on the column setup. Filtering it here instead of in the query
   // keeps the search working either way.
-  return records.map(toFlight).filter((flight) => flight.isActive);
+  return records.map(toFlight).filter((flight) =>
+    flight.isActive &&
+    (airlines.length === 0 || airlines.includes(flight.airline)) &&
+    (!seat || flight.availableSeatPreferences.includes(seat)) &&
+    (!cabinClass || flight.availableCabinClasses.includes(cabinClass))
+  );
 }
 
 /**
@@ -74,9 +88,9 @@ async function find({ from, to, date } = {}) {
  * the return date when there is one. Without both ends of the route there is
  * no "way back" to look for.
  */
-async function findReturn({ from, to, returnDate } = {}) {
+async function findReturn({ from, to, returnDate, airlines, seat, cabinClass } = {}) {
   if (!from || !to) return [];
-  return find({ from: to, to: from, date: returnDate });
+  return find({ from: to, to: from, date: returnDate, airlines, seat, cabinClass });
 }
 
 /** One active flight by its business id ("f1"), or null. */
